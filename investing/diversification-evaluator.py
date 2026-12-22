@@ -1,7 +1,13 @@
+from logging.handlers import DEFAULT_TCP_LOGGING_PORT
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
+from datetime import datetime, timezone
+import sqlite3
+from pathlib import Path
 
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "portfolio.db"
 
 def prompt_valid_ticker(existing_tickers: set[str], label: str = "ticker") -> str | None:
     """Prompt for a ticker, verify it exists and has history, or return None to finish."""
@@ -176,6 +182,92 @@ def compute_metrics(holdings: dict[str, float], closes_pool: pd.DataFrame, corr_
         "high_corr_pairs": high_corr_pairs,
     }
 
+def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS holdings (
+                portfolio_name TEXT NOT NULL,
+                ticker         TEXT NOT NULL,
+                shares         REAL NOT NULL,
+                updated_at     TEXT NOT NULL,
+                PRIMARY KEY (portfolio_name, ticker)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS snapshots (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                portfolio_name   TEXT NOT NULL,
+                recorded_at      TEXT NOT NULL,
+                period           TEXT NOT NULL,
+                total_value_usd  REAL NOT NULL,
+                eff_n_weight     REAL,
+                eff_n_risk       REAL,
+                avg_corr         REAL,
+                div_ratio        REAL,
+                pc1_share        REAL,
+                port_vol         REAL,
+                max_dd           REAL,
+                cvar_95          REAL
+            )
+        """)
+
+
+def save_holdings(db_path: Path, portfolio_name: str, holdings: dict[str, float]) -> None:
+    init_db(db_path)
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [(portfolio_name, ticker.upper(), float(shares), now) for ticker, shares in holdings.items()]
+    with sqlite3.connect(db_path) as conn:
+        conn.executemany(
+            """
+            INSERT INTO holdings (portfolio_name, ticker, shares, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(portfolio_name, ticker) DO UPDATE SET
+                shares = excluded.shares,
+                updated_at = excluded.updated_at
+            """,
+            rows,
+        )
+
+
+def load_holdings(db_path: Path, portfolio_name: str) -> dict[str, float]:
+    if not db_path.exists():
+        return {}
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.execute(
+            "SELECT ticker, shares FROM holdings WHERE portfolio_name = ? ORDER BY ticker",
+            (portfolio_name,),
+        )
+        return {ticker: float(shares) for ticker, shares in cur.fetchall()}
+
+
+def save_snapshot(db_path: Path, portfolio_name: str, period: str, metrics: dict) -> None:
+    init_db(db_path)
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO snapshots (
+                portfolio_name, recorded_at, period, total_value_usd,
+                eff_n_weight, eff_n_risk, avg_corr, div_ratio,
+                pc1_share, port_vol, max_dd, cvar_95
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                portfolio_name,
+                now,
+                period,
+                float(metrics["total_value"]),
+                float(metrics["eff_n_weight"]),
+                float(metrics["eff_n_risk"]),
+                float(metrics["avg_corr"]),
+                float(metrics["div_ratio"]),
+                float(metrics["pc1_share"]),
+                float(metrics["port_vol"]),
+                float(metrics["max_dd"]),
+                float(metrics["cvar_95"]),
+            ),
+        )
 
 def print_summary(m: dict, period: str = "1y", corr_threshold: float = 0.70, title: str = "PORTFOLIO SUMMARY") -> None:
     print("\n" + "=" * 66)
@@ -301,7 +393,9 @@ def what_if_loop(holdings: dict[str, float], closes_pool: pd.DataFrame, period: 
             print_delta_table(base, f"+{cand_shares:.4f} sh {cand_t}", trial)
             if input("Apply this addition to working portfolio? (y/N): ").strip().lower() == "y":
                 holdings = trial_holdings
+                save_holdings(DEFAULT_DB_PATH, "main", holdings)
                 print(f"  [+] Updated working portfolio with {cand_t}.")
+
 
         elif choice == "2":
             t_a = prompt_valid_ticker(set(holdings.keys()), label="candidate A ticker")
@@ -339,8 +433,17 @@ def what_if_loop(holdings: dict[str, float], closes_pool: pd.DataFrame, period: 
             print("  [x] Unknown option.")
 
 
-def main(period: str = "1y", corr_threshold: float = 0.70) -> None:
-    holdings = collect_portfolio()
+def main(period: str = "1y", corr_threshold: float = 0.50, portfolio_name: str = "main") -> None:
+    saved = load_holdings(DEFAULT_DB_PATH, portfolio_name)
+    if len(saved) == 0:
+        print("No saved portfolio found. Starting new portfolio.")
+        holdings = collect_portfolio()
+    else:
+        if input("Found saved portfolio. Reuse existing portfolio? (y/N)").strip().lower() == "y":
+            holdings = saved
+        else:
+            holdings = collect_portfolio()
+    save_holdings(DEFAULT_DB_PATH, portfolio_name, holdings)
     if len(holdings) < 2:
         print("\nNeed at least 2 valid tickers to compute diversification metrics.")
         return
@@ -353,8 +456,9 @@ def main(period: str = "1y", corr_threshold: float = 0.70) -> None:
         return
 
     print_summary(base, period=period, corr_threshold=corr_threshold)
+    save_snapshot(DEFAULT_DB_PATH, portfolio_name, period, base)
     what_if_loop(holdings, closes_pool, period=period, corr_threshold=corr_threshold)
 
 
 if __name__ == "__main__":
-    main(period="1y", corr_threshold=0.70)
+    main(period="1y", corr_threshold=0.50)
