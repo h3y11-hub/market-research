@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.backtester import run_backtest
-from core.metrics import compute_metrics, format_markdown_table
+from core.metrics import compute_metrics, format_rows_table, format_table
 from core.plots import plot_backtest
 
 
@@ -62,9 +62,10 @@ def main() -> None:
     # Download 1 extra year earlier so SMA(200) is fully warmed up before eval_start
     warmup_start = "2014-01-01"
     eval_start = "2015-01-01"
-    end_date = "2026-12-16"
+    end_date = "2026-12-22"
+    cost_bps = 2.0
 
-    df = yf.download(
+    qqq = yf.download(
         "QQQ",
         start=warmup_start,
         end=end_date,
@@ -72,40 +73,53 @@ def main() -> None:
         multi_level_index=False,
         progress=False,
     )
-    if df.empty:
+    if qqq.empty:
         raise RuntimeError("No QQQ data returned from yfinance.")
 
-    weights = generate_target_weights(df, rsi_period=2, rsi_entry=10.0, trend_ma=200, exit_ma=5)
+    spy_close = yf.download(
+        "SPY",
+        start=eval_start,
+        end=end_date,
+        auto_adjust=True,
+        multi_level_index=False,
+        progress=False,
+    )["Close"]
 
-    # Slice both series to the exact same post-warmup evaluation window
-    df_eval = df.loc[eval_start:]
+    weights = generate_target_weights(qqq, rsi_period=2, rsi_entry=10.0, trend_ma=200, exit_ma=5)
+
+    # Slice both to the exact same post-warmup evaluation window
+    df_eval = qqq.loc[eval_start:]
     w_eval = weights.loc[eval_start:]
 
-    # Baseline cost assumption: 2 bps/side (4 bps round-trip).
-    # QQQ's NBBO spread averages near 0.00%-0.01%, so 2 bps covers spread + conservative slippage/commissions.
     res = run_backtest(
         df_eval,
         w_eval,
-        cost_bps_per_side=2.0,
+        cost_bps_per_side=cost_bps,
         execution="next_open",
         benchmark_label="QQQ B&H",
     )
 
-    metrics = compute_metrics(res, rf_annual=0.0)
-    print(format_markdown_table(metrics))
+    print("Full Period (2015–2026)")
+    metrics = compute_metrics(res, rf_annual=0.0, extra_benchmarks={"SPY B&H": spy_close})
+    print(format_table(metrics))  # pass markdown=True for README
+
+    sweep_rows = []
+    for bps in [0.0, 2.0, 5.0, 10.0, 20.0]:
+        sweep_res = run_backtest(df_eval, w_eval, cost_bps_per_side=bps, execution="next_open")
+        m = compute_metrics(sweep_res)["Net"]
+        sweep_rows.append({
+            "Cost/Side": f"{bps:.1f} bps",
+            "CAGR": f"{m['CAGR'] * 100:.2f}%",
+            "Sharpe": f"{m['Sharpe Ratio']:.2f}",
+            "Max DD": f"{m['Max Drawdown'] * 100:.2f}%",
+        })
+    print("\nCost Sensitivity (Full Period Net):")
+    print(format_rows_table(sweep_rows))
 
     out_png = Path(__file__).parent / "outputs" / "qqq_rsi2_backtest.png"
     plot_backtest(res, title="QQQ RSI(2) Mean Reversion (SMA200 Filter)", save_path=out_png)
     print(f"\nSaved chart to: {out_png}")
 
-    # Bonus: effortless cost-drag sweep by reusing the exact same engine
-    print("\nCost Sensitivity (Net Metrics):")
-    print("| Cost/Side | CAGR | Sharpe | Max DD |")
-    print("| ---: | ---: | ---: | ---: |")
-    for bps in [0.0, 2.0, 5.0, 10.0, 20.0]:
-        sweep_res = run_backtest(df_eval, w_eval, cost_bps_per_side=bps, execution="next_open")
-        m = compute_metrics(sweep_res)["Net"]
-        print(f"| {bps:.1f} bps | {m['CAGR']*100:.2f}% | {m['Sharpe Ratio']:.2f} | {m['Max Drawdown']*100:.2f}% |")
 
 
 if __name__ == "__main__":

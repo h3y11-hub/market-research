@@ -1,4 +1,5 @@
-# strategies/02_top10_tech_fear/strategy.py
+# Buy when the VIX/VIX3M is above 1.05 AND the RSI(14) >= 40
+# Exit when VIX/VIX3M < 0.90 at close
 from __future__ import annotations
 
 import sys
