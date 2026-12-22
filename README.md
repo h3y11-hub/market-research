@@ -19,13 +19,13 @@ Every strategy runs on the same shared `core/` backtesting, metrics, and plottin
 
 ## Strategy Index (Net @ `2.0 bps/side`)
 
-| Strategy | Universe & Window | CAGR | Sharpe | Max DD | Time-in-Mkt | Ann. Turnover | Status |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| [01 · QQQ RSI(2) Mean Reversion](strategies/01_qqq_mean_reversion/README.md) | `QQQ` · 2015–2026 | 3.42% | 0.44 | -10.64% | 12.79% | 17.58x | Weak standalone / tactical sleeve |
-| [02 · Tech Fear Reversion (`VIX/VIX3M` + `RSI`)](strategies/02_top10_tech_fear/README.md) | Top-10 Tech · 2015–2026\* | 5.51% | 0.49 | -21.30% | 11.30% | 1.76x | Inconclusive (hindsight-biased IS) |
-| ↳ *Forward OOS slice only* | Top-10 Tech · 2025–2026 | 5.59% | 0.44 | -14.28% | 14.78% | 2.84x | Unproven (`t ≈ 0.62`, low sample) |
-| `QQQ` Buy & Hold (Benchmark) | `QQQ` · 2015–2026 | 17.96% | 0.86 | -35.12% | 100.0% | — | Reference benchmark |
-| `SPY` Buy & Hold (Benchmark) | `SPY` · 2015–2026 | 13.07% | 0.78 | -33.72% | 100.0% | — | Reference benchmark |
+| Strategy                                                                                     | Universe & Window | CAGR | Sharpe | Max DD | Time-in-Mkt | Ann. Turnover | Status |
+|----------------------------------------------------------------------------------------------| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [01 · QQQ RSI(2) Mean Reversion](strategies/01_qqq_mean_reversion/README.md)                 | `QQQ` · 2015–2026 | 3.42% | 0.44 | -10.64% | 12.79% | 17.58x | Weak standalone / tactical sleeve |
+| [02 · Tech Fear Reversion (`VIX/VIX3M` + `RSI`)](strategies/02_top10_tech_vix_rsi/README.md) | Top-10 Tech · 2015–2026\* | 5.51% | 0.49 | -21.30% | 11.30% | 1.76x | Inconclusive (hindsight-biased IS) |
+| ↳ *Forward OOS slice only*                                                                   | Top-10 Tech · 2025–2026 | 5.59% | 0.44 | -14.28% | 14.78% | 2.84x | Unproven (`t ≈ 0.62`, low sample) |
+| `QQQ` Buy & Hold (Benchmark)                                                                 | `QQQ` · 2015–2026 | 17.96% | 0.86 | -35.12% | 100.0% | — | Reference benchmark |
+| `SPY` Buy & Hold (Benchmark)                                                                 | `SPY` · 2015–2026 | 13.07% | 0.78 | -33.72% | 100.0% | — | Reference benchmark |
 
 *\*Strategy 02's 2015–2024 sub-window uses the fixed top 10 US-listed Tech stocks by 2024 market cap (retrospective selection bias). Only `2025–2026` is a true forward out-of-sample window (`QQQ B&H`: 16.09% CAGR / 0.74 Sharpe / -22.77% Max DD; `SPY B&H`: 13.27% CAGR / 0.79 Sharpe / -18.76% Max DD).*
 
@@ -53,7 +53,7 @@ Algo Research/
     │   ├── strategy.py
     │   └── outputs/
     │       └── qqq_rsi2_backtest.png
-    └── 02_top10_tech_fear/
+    └── 02_top10_tech_vix_rsi/
         ├── README.md                  # Hypothesis, IS/OOS split, diagnostics & post-mortem
         ├── strategy.py
         └── outputs/
